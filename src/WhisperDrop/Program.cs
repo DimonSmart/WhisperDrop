@@ -20,7 +20,7 @@ public static class Program
         }
         else
         {
-            throw new PlatformNotSupportedException("ParakeetDrop currently supports macOS on Apple Silicon. Windows is planned for a later release.");
+            throw new PlatformNotSupportedException("ParakeetDrop supports macOS Apple Silicon and Windows x64.");
         }
 
         var host = builder.App(() => new App()).Build();

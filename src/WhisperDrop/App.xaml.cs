@@ -17,7 +17,7 @@ namespace WhisperDrop;
 public partial class App : Application
 {
     private readonly IHost host;
-    private WindowsDictationCoordinator? dictation;
+    private DictationCoordinator? dictation;
     private Window? settingsWindow;
     private bool isExiting;
     private bool shutdownStarted;
@@ -134,15 +134,30 @@ public partial class App : Application
         ApplicationAcceptanceProbe.Record("launch", new { queueCount = state.QueueRows.Count,
             modelAvailable = state.IsSelectedModelAvailable, aiEnabled = state.AiPostProcessingEnabled });
         MainWindow.Activate();
-        if (OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
         {
             try
             {
-                dictation = new WindowsDictationCoordinator(state,
+                Action<Action> dispatch = callback => MainWindow.DispatcherQueue.TryEnqueue(() => callback());
+                Func<Action, Action, Action, Action, Action, Action<string>, IDictationPlatform> createPlatform =
+                    OperatingSystem.IsWindows()
+                        ? (pressed, released, open, toggle, exit, report) => new WindowsDictationPlatform(
+                            dispatch, pressed, released, open, toggle, exit, report)
+                        : (pressed, released, open, toggle, exit, report) => new MacOsDictationPlatform(
+                            pressed, released, open, toggle, exit);
+                dictation = new DictationCoordinator(state,
                     host.Services.GetRequiredService<IMicrophoneCaptureService>(),
-                    callback => MainWindow.DispatcherQueue.TryEnqueue(() => callback()),
                     ShowMainWindow,
-                    ExitFromTray);
+                    () => state.DictationEnabled = !state.DictationEnabled,
+                    ExitFromTray,
+                    createPlatform,
+                    OperatingSystem.IsMacOS()
+                        ? () => System.Threading.Tasks.Task.FromResult<(ITextInputTarget? Target, string? Error)>((MacOsTextInputTarget.Capture(), null))
+                        : async () =>
+                        {
+                            var result = await WindowsTextInputTarget.CaptureAsync();
+                            return (result.Target, result.Error);
+                        });
             }
             catch (Exception exception)
             {

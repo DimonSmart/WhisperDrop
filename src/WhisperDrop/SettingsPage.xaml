@@ -63,7 +63,7 @@
                             <TextBlock Style="{StaticResource SectionTitleTextStyle}" Text="General" />
                             <TextBlock Style="{StaticResource SettingsLabelTextStyle}" Text="Window behavior" />
                             <ToggleSwitch Header="Hide to tray when closing the main window"
-                                          IsEnabled="{x:Bind ViewModel.IsWindowsDictationSupported, Mode=OneWay}"
+                                          IsEnabled="{x:Bind ViewModel.IsWindowsSupported, Mode=OneWay}"
                                           IsOn="{x:Bind ViewModel.HideToTrayOnClose, Mode=TwoWay}" />
                             <TextBlock Style="{StaticResource CaptionTextStyle}"
                                        Text="Windows only. When enabled, the X button hides the window instead of exiting. Use Exit in the application menu to close ParakeetDrop completely."
@@ -296,19 +296,22 @@
                         <StackPanel x:Name="DictationSection" Spacing="{StaticResource SpacingMd}">
                             <TextBlock Style="{StaticResource SectionTitleTextStyle}" Text="Dictation" />
                  <StackPanel Spacing="{StaticResource SpacingSm}">
-                     <TextBlock Style="{StaticResource SectionTitleTextStyle}" Text="Push-to-Talk dictation (Windows)" />
+                     <TextBlock Style="{StaticResource SectionTitleTextStyle}" Text="Push-to-Talk dictation" />
                      <ToggleSwitch Header="Enable background dictation"
-                                   IsEnabled="{x:Bind ViewModel.IsWindowsDictationSupported, Mode=OneWay}"
+                                   IsEnabled="{x:Bind ViewModel.IsDictationSupported, Mode=OneWay}"
                                    IsOn="{x:Bind ViewModel.DictationEnabled, Mode=TwoWay}" />
                      <TextBlock Style="{StaticResource SettingsLabelTextStyle}" Text="Hold shortcut to record" />
                      <TextBox Style="{StaticResource SettingsTextBoxStyle}"
-                              IsEnabled="{x:Bind ViewModel.IsWindowsDictationSupported, Mode=OneWay}"
+                              IsEnabled="{x:Bind ViewModel.IsDictationSupported, Mode=OneWay}"
                               Text="{x:Bind ViewModel.DictationHotkey, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                      <ToggleSwitch Header="Insert text into the original field after recognition"
-                                   IsEnabled="{x:Bind ViewModel.IsWindowsDictationSupported, Mode=OneWay}"
+                                   IsEnabled="{x:Bind ViewModel.IsDictationSupported, Mode=OneWay}"
                                    IsOn="{x:Bind ViewModel.DictationInsertAfterRecognition, Mode=TwoWay}" />
                      <TextBlock Style="{StaticResource CaptionTextStyle}"
                                 Text="The recording indicator is always visible above other windows while the microphone is active."
+                                TextWrapping="Wrap" />
+                     <TextBlock Style="{StaticResource CaptionTextStyle}"
+                                Text="macOS may require Accessibility and Input Monitoring permissions. Windows reports shortcut conflicts."
                                 TextWrapping="Wrap" />
                      <TextBlock Style="{StaticResource CaptionTextStyle}"
                                 Text="{x:Bind ViewModel.DictationStatus, Mode=OneWay}"

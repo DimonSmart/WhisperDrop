@@ -15,26 +15,29 @@ namespace WhisperDrop.Dictation;
 /// UI-thread coordinator. Native hooks never access application state directly.
 /// Recognition is scheduled by InitialApplicationState's existing queue/runtime.
 /// </summary>
-public sealed class WindowsDictationCoordinator : IDisposable
+public sealed class DictationCoordinator : IDisposable
 {
     private readonly InitialApplicationState state;
     private readonly IMicrophoneCaptureService microphone;
-    private readonly WindowsDictationPlatform platform;
-    private readonly Dictionary<TranscriptionQueueItem, WindowsTextInputTarget?> targets = new();
+    private readonly IDictationPlatform platform;
+    private readonly Func<Task<(ITextInputTarget? Target, string? Error)>> captureTarget;
+    private readonly Dictionary<TranscriptionQueueItem, ITextInputTarget?> targets = new();
     private readonly SemaphoreSlim insertionGate = new(1, 1);
-    private WindowsTextInputTarget? recordingTarget;
+    private ITextInputTarget? recordingTarget;
     private string? recordingTargetError;
     private DateTimeOffset recordingStarted;
     private bool starting, recording, stopping, releaseRequested, disposed;
 
-    public WindowsDictationCoordinator(InitialApplicationState state, IMicrophoneCaptureService microphone,
-        Action<Action> dispatch, Action showWindow, Action exit)
+    public DictationCoordinator(InitialApplicationState state, IMicrophoneCaptureService microphone,
+        Action showWindow, Action toggleEnabled, Action exit,
+        Func<Action, Action, Action, Action, Action, Action<string>, IDictationPlatform> createPlatform,
+        Func<Task<(ITextInputTarget? Target, string? Error)>> captureTarget)
     {
         this.state = state;
         this.microphone = microphone;
-        platform = new WindowsDictationPlatform(dispatch, OnPressed, OnReleased,
-            showWindow, () => state.DictationEnabled = !state.DictationEnabled,
-            exit, state.SetDictationStatus);
+        this.captureTarget = captureTarget;
+        platform = createPlatform(OnPressed, OnReleased, showWindow, toggleEnabled, exit,
+            state.SetDictationStatus);
         state.PropertyChanged += OnSettingsChanged;
         state.QueueRows.CollectionChanged += OnQueueChanged;
         state.DictationTranscribed += OnTranscribed;
@@ -75,7 +78,7 @@ public sealed class WindowsDictationCoordinator : IDisposable
             recordingTargetError = null;
             if (state.DictationInsertAfterRecognition)
             {
-                (recordingTarget, recordingTargetError) = await WindowsTextInputTarget.CaptureAsync();
+                (recordingTarget, recordingTargetError) = await captureTarget();
                 if (disposed)
                 {
                     recordingTarget?.Dispose();
@@ -89,7 +92,7 @@ public sealed class WindowsDictationCoordinator : IDisposable
             // Accessibility providers are not always available. Recognition must still work.
             // Without a trustworthy target we will keep the transcript and skip insertion.
             recordingTarget = null;
-            recordingTargetError = "UI Automation target capture failed.";
+            recordingTargetError = "Accessibility target capture failed.";
         }
 
         try
@@ -242,7 +245,7 @@ public sealed class WindowsDictationCoordinator : IDisposable
             {
                 if (disposed || !state.QueueRows.Contains(row)) return;
                 row.InsertionStatus = TextInsertionStatus.Failed;
-                row.InsertionError = "Windows text input failed: " + exception.GetType().Name;
+                row.InsertionError = "Text input failed: " + exception.GetType().Name;
                 state.SetDictationStatus("Text not inserted — copy from history");
                 platform.ShowNotification("Text not inserted. Open ParakeetDrop to copy it from history.");
             }

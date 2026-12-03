@@ -10,7 +10,7 @@ namespace WhisperDrop.Dictation;
 /// Win32 tray, passive low-level keyboard hook, registered hotkey and non-activating
 /// recording overlay. Owns one dedicated message-pump thread, independent of the XAML window.
 /// </summary>
-public sealed class WindowsDictationPlatform : IDisposable
+public sealed class WindowsDictationPlatform : IDictationPlatform
 {
     private const uint WmAppTray = 0x8001, WmAppConfigure = 0x8002, WmAppOverlay = 0x8003, WmAppNotification = 0x8004, WmAppStatus = 0x8005;
     private const uint WmHotkey = 0x0312, WmTimer = 0x0113, WmClose = 0x0010;
@@ -37,8 +37,8 @@ public sealed class WindowsDictationPlatform : IDisposable
 
     private IntPtr window, overlay, hook, icon, module;
     private bool ownsIcon, trayAdded, registered, held, enabled, overlayWanted, disposed;
-    private HotkeySpec configured = HotkeySpec.Default;
-    private HotkeySpec activeHotkey = HotkeySpec.Default;
+    private DictationHotkeySpec configured = DictationHotkeySpec.Default;
+    private DictationHotkeySpec activeHotkey = DictationHotkeySpec.Default;
     private TaskCompletionSource<bool>? configurationResult;
     private string? configurationError;
     private string? pendingNotification;
@@ -89,7 +89,7 @@ public sealed class WindowsDictationPlatform : IDisposable
 
     public bool Configure(string hotkey, bool enable)
     {
-        if (!HotkeySpec.TryParse(hotkey, out var parsed))
+        if (!DictationHotkeySpec.TryParse(hotkey, out var parsed))
         {
             configurationError = "Invalid shortcut. Use e.g. Ctrl+Shift+Space or Ctrl+Alt+D.";
             return false;
@@ -278,7 +278,7 @@ public sealed class WindowsDictationPlatform : IDisposable
 
     private void ApplyHotkeyConfiguration()
     {
-        HotkeySpec requested;
+        DictationHotkeySpec requested;
         bool requestedEnabled;
         TaskCompletionSource<bool>? completion;
         lock (gate)
@@ -330,25 +330,25 @@ public sealed class WindowsDictationPlatform : IDisposable
             else if (message is WmKeyUp or WmSysKeyUp)
             {
                 if (held && (info.Key == activeHotkey.Key ||
-                    ((activeHotkey.Modifiers & HotkeySpec.Ctrl) != 0 && info.Key is 0x11 or 0xA2 or 0xA3) ||
-                    ((activeHotkey.Modifiers & HotkeySpec.Shift) != 0 && info.Key is 0x10 or 0xA0 or 0xA1) ||
-                    ((activeHotkey.Modifiers & HotkeySpec.Alt) != 0 && info.Key is 0x12 or 0xA4 or 0xA5)))
+                    ((activeHotkey.Modifiers & DictationHotkeySpec.Ctrl) != 0 && info.Key is 0x11 or 0xA2 or 0xA3) ||
+                    ((activeHotkey.Modifiers & DictationHotkeySpec.Shift) != 0 && info.Key is 0x10 or 0xA0 or 0xA1) ||
+                    ((activeHotkey.Modifiers & DictationHotkeySpec.Alt) != 0 && info.Key is 0x12 or 0xA4 or 0xA5)))
                     Release();
             }
         }
         return CallNextHookEx(hook, code, wparam, lparam);
     }
 
-    private static bool ModifiersHeld(HotkeySpec hotkey) =>
-        ((hotkey.Modifiers & HotkeySpec.Ctrl) == 0 || Down(0x11)) &&
-        ((hotkey.Modifiers & HotkeySpec.Shift) == 0 || Down(0x10)) &&
-        ((hotkey.Modifiers & HotkeySpec.Alt) == 0 || Down(0x12));
+    private static bool ModifiersHeld(DictationHotkeySpec hotkey) =>
+        ((hotkey.Modifiers & DictationHotkeySpec.Ctrl) == 0 || Down(0x11)) &&
+        ((hotkey.Modifiers & DictationHotkeySpec.Shift) == 0 || Down(0x10)) &&
+        ((hotkey.Modifiers & DictationHotkeySpec.Alt) == 0 || Down(0x12));
 
-    private static bool IsHeld(HotkeySpec hotkey) =>
+    private static bool IsHeld(DictationHotkeySpec hotkey) =>
         Down((int)hotkey.Key) &&
-        ((hotkey.Modifiers & HotkeySpec.Ctrl) == 0 || Down(0x11)) &&
-        ((hotkey.Modifiers & HotkeySpec.Shift) == 0 || Down(0x10)) &&
-        ((hotkey.Modifiers & HotkeySpec.Alt) == 0 || Down(0x12));
+        ((hotkey.Modifiers & DictationHotkeySpec.Ctrl) == 0 || Down(0x11)) &&
+        ((hotkey.Modifiers & DictationHotkeySpec.Shift) == 0 || Down(0x10)) &&
+        ((hotkey.Modifiers & DictationHotkeySpec.Alt) == 0 || Down(0x12));
 
     private static bool Down(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
 
@@ -401,43 +401,6 @@ public sealed class WindowsDictationPlatform : IDisposable
                 PostMessage(window, WmClose, IntPtr.Zero, IntPtr.Zero);
         }
         if (Thread.CurrentThread != worker) worker.Join(TimeSpan.FromSeconds(2));
-    }
-
-    public readonly record struct HotkeySpec(uint Modifiers, uint Key)
-    {
-        public const uint Alt = 1, Ctrl = 2, Shift = 4;
-        public static HotkeySpec Default => new(Ctrl | Shift, 0x20);
-
-        public static bool TryParse(string? input, out HotkeySpec spec)
-        {
-            spec = default;
-            if (string.IsNullOrWhiteSpace(input)) return false;
-            var parts = input.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            uint modifiers = 0, key = 0;
-            foreach (var part in parts)
-            {
-                switch (part.ToUpperInvariant())
-                {
-                    case "CTRL": case "CONTROL": modifiers |= Ctrl; break;
-                    case "SHIFT": modifiers |= Shift; break;
-                    case "ALT": modifiers |= Alt; break;
-                    case "SPACE": if (key != 0) return false; key = 0x20; break;
-                    default:
-                        var token = part.ToUpperInvariant();
-                        if (key != 0) return false;
-                        if (token.Length == 1 && token[0] is >= 'A' and <= 'Z' or >= '0' and <= '9')
-                            key = token[0];
-                        else if (token.Length > 1 && token[0] == 'F' &&
-                            int.TryParse(token[1..], out var f) && f is >= 1 and <= 12)
-                            key = (uint)(0x70 + f - 1);
-                        else return false;
-                        break;
-                }
-            }
-            if (modifiers == 0 || key == 0) return false;
-            spec = new(modifiers, key);
-            return true;
-        }
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]

@@ -358,7 +358,9 @@ public sealed class InitialApplicationState : INotifyPropertyChanged
 
     public bool IsMicrophoneRecording => isMicrophoneRecording;
 
-    public bool IsWindowsDictationSupported => OperatingSystem.IsWindows();
+    public bool IsDictationSupported => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
+
+    public bool IsWindowsSupported => OperatingSystem.IsWindows();
 
     public bool DictationEnabled
     {

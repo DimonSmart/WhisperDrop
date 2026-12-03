@@ -244,7 +244,7 @@ public sealed class TranscriptionWorkspaceTests
     [InlineData("Ctrl+Shift+Meta", false)]
     [InlineData("Ctrl+Shift+Space+X", false)]
     public void Hotkey_validation_is_predictable(string shortcut, bool expected) =>
-        Assert.Equal(expected, WindowsDictationPlatform.HotkeySpec.TryParse(shortcut, out _));
+        Assert.Equal(expected, DictationHotkeySpec.TryParse(shortcut, out _));
 
     [Fact]
     public async Task Dictation_uses_shared_queue_without_automatic_AI_and_keeps_insertion_pending()

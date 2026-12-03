@@ -21,7 +21,7 @@ public enum TextInsertionStatus
 /// A short-lived UI Automation identity. Its COM objects live on one explicitly
 /// initialized, windowless MTA thread until insertion or disposal.
 /// </summary>
-public sealed class WindowsTextInputTarget : IDisposable
+public sealed class WindowsTextInputTarget : ITextInputTarget
 {
     private static readonly Guid AutomationClsid = new("FF48DBA4-60EF-4201-AA87-54103EEF594E");
     private static readonly Guid AutomationIid = new("30CBE57D-D9D0-452A-AB13-7AC5AC4825EE");
