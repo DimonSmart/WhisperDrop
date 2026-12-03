@@ -223,7 +223,7 @@ public sealed class ApplicationUpdateTests
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var operation = new ProcessExecutor().RunAsync(
             "/bin/sh",
-            ["-c", $"echo $ > '{marker}'; exec /bin/sleep 30"],
+            ["-c", $"echo $$ > '{marker}'; exec /bin/sleep 30"],
             cancellation.Token);
 
         try
