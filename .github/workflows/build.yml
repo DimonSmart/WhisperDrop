@@ -83,6 +83,23 @@ jobs:
             }
           }
 
+      - name: Verify Windows GUI subsystem
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $executables = @(
+            'src/WhisperDrop/bin/Release/net10.0-desktop/ParakeetDrop.exe',
+            (Join-Path $env:RUNNER_TEMP 'parakeetdrop-win-x64/ParakeetDrop.exe')
+          )
+          foreach ($exe in $executables) {
+            $bytes = [IO.File]::ReadAllBytes((Resolve-Path $exe).Path)
+            $peOffset = [BitConverter]::ToInt32($bytes, 0x3c)
+            $subsystem = [BitConverter]::ToUInt16($bytes, $peOffset + 24 + 68)
+            if ($subsystem -ne 2) {
+              throw "$exe must use IMAGE_SUBSYSTEM_WINDOWS_GUI (2); got $subsystem"
+            }
+          }
+
       - name: Validate Homebrew Cask syntax
         if: runner.os == 'Linux'
         run: ruby -c Casks/parakeetdrop.rb

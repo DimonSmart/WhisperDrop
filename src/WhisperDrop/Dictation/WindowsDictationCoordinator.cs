@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Collections.Specialized;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using WhisperDrop.Media;
 using WhisperDrop.Models;
@@ -20,7 +21,9 @@ public sealed class WindowsDictationCoordinator : IDisposable
     private readonly IMicrophoneCaptureService microphone;
     private readonly WindowsDictationPlatform platform;
     private readonly Dictionary<TranscriptionQueueItem, WindowsTextInputTarget?> targets = new();
+    private readonly SemaphoreSlim insertionGate = new(1, 1);
     private WindowsTextInputTarget? recordingTarget;
+    private string? recordingTargetError;
     private DateTimeOffset recordingStarted;
     private bool starting, recording, stopping, releaseRequested, disposed;
 
@@ -69,17 +72,29 @@ public sealed class WindowsDictationCoordinator : IDisposable
         releaseRequested = false;
         try
         {
-            recordingTarget = state.DictationInsertAfterRecognition ? WindowsTextInputTarget.Capture() : null;
+            recordingTargetError = null;
+            if (state.DictationInsertAfterRecognition)
+            {
+                (recordingTarget, recordingTargetError) = await WindowsTextInputTarget.CaptureAsync();
+                if (disposed)
+                {
+                    recordingTarget?.Dispose();
+                    recordingTarget = null;
+                    return;
+                }
+            }
         }
         catch (Exception)
         {
             // Accessibility providers are not always available. Recognition must still work.
             // Without a trustworthy target we will keep the transcript and skip insertion.
             recordingTarget = null;
+            recordingTargetError = "UI Automation target capture failed.";
         }
 
         try
         {
+            if (disposed) return;
             await microphone.StartAsync();
             if (disposed) return;
             recordingStarted = DateTimeOffset.Now;
@@ -140,6 +155,8 @@ public sealed class WindowsDictationCoordinator : IDisposable
 
             var row = state.AddDictationRecording(path, recordingStarted, finished);
             targets.Add(row, target);
+            if (row.InsertionStatus == TextInsertionStatus.Pending && target is null)
+                row.InsertionError = recordingTargetError;
             state.SetDictationStatus("Transcribing…");
             state.QueueDictationRecognition(row);
         }
@@ -170,11 +187,13 @@ public sealed class WindowsDictationCoordinator : IDisposable
         }
     }
 
-    private void OnTranscribed(TranscriptionQueueItem row)
+    private async void OnTranscribed(TranscriptionQueueItem row)
     {
-        if (!targets.Remove(row, out var target)) return;
-        using (target)
+        if (!targets.TryGetValue(row, out var target)) return;
+        await insertionGate.WaitAsync();
+        try
         {
+            if (disposed || !state.QueueRows.Contains(row)) return;
             if (row.InsertionStatus == TextInsertionStatus.NotRequested)
             {
                 state.SetDictationStatus("Text ready");
@@ -201,7 +220,7 @@ public sealed class WindowsDictationCoordinator : IDisposable
             if (target is null || !state.QueueRows.Contains(row))
             {
                 row.InsertionStatus = TextInsertionStatus.Skipped;
-                row.InsertionError = "The original text field could not be identified.";
+                row.InsertionError ??= "The original text field could not be identified.";
                 state.SetDictationStatus("Text not inserted — copy from history");
                 platform.ShowNotification("Text not inserted. Open ParakeetDrop to copy it from history.");
                 return;
@@ -209,9 +228,10 @@ public sealed class WindowsDictationCoordinator : IDisposable
 
             try
             {
-                row.InsertionStatus = target.Insert(row.RawTranscript);
-                if (row.InsertionStatus != TextInsertionStatus.Submitted)
-                    row.InsertionError = "The original field changed or rejected input.";
+                var result = await target.InsertAsync(row.RawTranscript);
+                if (disposed || !state.QueueRows.Contains(row)) return;
+                row.InsertionStatus = result.Status;
+                row.InsertionError = result.Error;
                 state.SetDictationStatus(row.InsertionStatus == TextInsertionStatus.Submitted
                     ? "Text submitted — check the target field"
                     : "Text not inserted — copy from history");
@@ -220,11 +240,18 @@ public sealed class WindowsDictationCoordinator : IDisposable
             }
             catch (Exception exception)
             {
+                if (disposed || !state.QueueRows.Contains(row)) return;
                 row.InsertionStatus = TextInsertionStatus.Failed;
-                row.InsertionError = exception.Message;
+                row.InsertionError = "Windows text input failed: " + exception.GetType().Name;
                 state.SetDictationStatus("Text not inserted — copy from history");
                 platform.ShowNotification("Text not inserted. Open ParakeetDrop to copy it from history.");
             }
+        }
+        finally
+        {
+            targets.Remove(row);
+            target?.Dispose();
+            insertionGate.Release();
         }
     }
 
